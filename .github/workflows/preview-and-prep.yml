@@ -268,21 +268,28 @@ jobs:
           COMPOSITION="${{ inputs.composition }}"
           mkdir -p out/stills
 
-          # Read composition metadata (duration/fps) via Remotion CLI.
-          npx remotion compositions --json > out/prep/compositions.json || true
+          # Read composition metadata. Fall back to parsing Root.tsx, then 900 frames.
+          npx remotion compositions src/index.ts > out/prep/compositions.txt 2>&1 || true
 
-          # Compute 6 evenly spaced frames. Fall back to 0..149 if metadata isn't available.
+          # Compute 6 evenly spaced frames.
           FRAMES=$(node - <<'NODE'
           const fs = require('fs');
           const compId = process.env.COMPOSITION;
-          let duration = 150;
+          let duration = 900;
+          // Try parsing "npx remotion compositions" text output (e.g. "Main  900  30  1080x1920").
           try {
-            const data = JSON.parse(fs.readFileSync('out/prep/compositions.json', 'utf8'));
-            const comps = Array.isArray(data) ? data : (data.compositions || []);
-            const match = comps.find(c => c.id === compId) || comps[0];
-            if (match && match.durationInFrames) duration = match.durationInFrames;
-          } catch (e) {
-            // default
+            const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
+            const re = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&') + '\\s+(\\d+)\\s+', 'm');
+            const m = txt.match(re);
+            if (m) duration = parseInt(m[1], 10);
+          } catch (e) {}
+          // Fallback: read durationInFrames from Root.tsx.
+          if (duration === 900) {
+            try {
+              const root = fs.readFileSync('src/Root.tsx', 'utf8');
+              const m = root.match(/durationInFrames=\\{(\\d+)\\}/);
+              if (m) duration = parseInt(m[1], 10);
+            } catch (e) {}
           }
           const count = 6;
           const frames = [];

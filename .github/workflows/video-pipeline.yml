@@ -1,0 +1,420 @@
+name: Video Pipeline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "video-config.json"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Prep mode"
+        required: false
+        type: choice
+        default: tts-and-stock
+        options:
+          - tts-and-stock
+          - raw-video-prep
+      composition:
+        description: "Remotion composition ID"
+        required: false
+        type: string
+        default: ""
+      tts_text:
+        description: "TTS narration text (leave empty to use video-config.json)"
+        required: false
+        type: string
+        default: ""
+      tts_voice:
+        description: "edge-tts voice (leave empty to use video-config.json)"
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: "GitHub Release tag for raw-video-prep mode"
+        required: false
+        type: string
+        default: ""
+      asset_name:
+        description: "Raw video asset filename (raw-video-prep mode)"
+        required: false
+        type: string
+        default: ""
+      output_name:
+        description: "Output MP4 filename (leave empty to use video-config.json)"
+        required: false
+        type: string
+        default: ""
+      render_final:
+        description: "Render final MP4 after prep"
+        required: false
+        type: choice
+        default: "true"
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  video-pipeline:
+    name: Prep and render
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Load config (video-config.json + dispatch overrides)
+        id: cfg
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_COMPOSITION: ${{ inputs.composition }}
+          INPUT_TTS_TEXT: ${{ inputs.tts_text }}
+          INPUT_TTS_VOICE: ${{ inputs.tts_voice }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_ASSET_NAME: ${{ inputs.asset_name }}
+          INPUT_OUTPUT_NAME: ${{ inputs.output_name }}
+          INPUT_RENDER_FINAL: ${{ inputs.render_final }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+
+          # Defaults
+          cfg = {
+              "mode": "tts-and-stock",
+              "composition": "Main",
+              "tts_text": "Welcome to Remotion Studio.",
+              "tts_voice": "en-US-AriaNeural",
+              "release_tag": "raw-uploads",
+              "asset_name": "",
+              "output_name": "youtube-short-1080x1920.mp4",
+              "render_final": True,
+          }
+
+          # Load video-config.json if present
+          if os.path.exists("video-config.json"):
+              with open("video-config.json", "r", encoding="utf-8") as f:
+                  file_cfg = json.load(f)
+              for k in cfg.keys():
+                  if k in file_cfg and file_cfg[k] not in (None, ""):
+                      cfg[k] = file_cfg[k]
+              # render_final can be explicitly false
+              if "render_final" in file_cfg:
+                  cfg["render_final"] = bool(file_cfg["render_final"])
+
+          # Workflow dispatch inputs override (only when provided/non-empty)
+          if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+              def ov(key, envkey, allow_empty=False):
+                  v = os.environ.get(envkey, "")
+                  if v is None:
+                      return
+                  if allow_empty:
+                      cfg[key] = v
+                  elif str(v).strip() != "":
+                      cfg[key] = v
+              ov("mode", "INPUT_MODE")
+              ov("composition", "INPUT_COMPOSITION")
+              ov("tts_text", "INPUT_TTS_TEXT")
+              ov("tts_voice", "INPUT_TTS_VOICE")
+              ov("release_tag", "INPUT_RELEASE_TAG")
+              ov("asset_name", "INPUT_ASSET_NAME", allow_empty=True)
+              ov("output_name", "INPUT_OUTPUT_NAME")
+              rf = os.environ.get("INPUT_RENDER_FINAL", "")
+              if rf in ("true", "false"):
+                  cfg["render_final"] = rf == "true"
+
+          # Normalize
+          cfg["render_final"] = str(cfg["render_final"]).lower() == "true"
+
+          # Write to GitHub output
+          out = os.environ["GITHUB_OUTPUT"]
+          with open(out, "a", encoding="utf-8") as f:
+              for k, v in cfg.items():
+                  if isinstance(v, bool):
+                      v = "true" if v else "false"
+                  v = str(v)
+                  if "\n" in v:
+                      f.write(f"{k}<<EOF\n{v}\nEOF\n")
+                  else:
+                      f.write(f"{k}={v}\n")
+
+          print("Resolved config:")
+          for k, v in cfg.items():
+              if k == "tts_text":
+                  print(f"  {k}: {str(v)[:80]}{'...' if len(str(v))>80 else ''}")
+              else:
+                  print(f"  {k}: {v}")
+          PY
+
+      - name: Install Node dependencies
+        run: npm ci --no-bin-links
+
+      - name: Install Remotion Chrome dependencies
+        run: node node_modules/@remotion/cli/remotion-cli.js browser ensure
+
+      - name: Prepare output directories
+        run: |
+          mkdir -p public/assets public/sfx public/voiceover out/prep out/stills out/render
+
+      # ---------- TTS voiceover (tts-and-stock mode) ----------
+      - name: Generate TTS voiceover
+        if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' }}
+        env:
+          TTS_TEXT: ${{ steps.cfg.outputs.tts_text }}
+          TTS_VOICE: ${{ steps.cfg.outputs.tts_voice }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install edge-tts
+          python - <<'PY'
+          import asyncio, os, pathlib
+          import edge_tts
+
+          text = os.environ["TTS_TEXT"].strip()
+          voice = os.environ["TTS_VOICE"].strip()
+          out = pathlib.Path("public/voiceover/voiceover.mp3")
+          out.parent.mkdir(parents=True, exist_ok=True)
+
+          async def main():
+              communicate = edge_tts.Communicate(text, voice)
+              await communicate.save(str(out))
+
+          asyncio.run(main())
+          print(f"Wrote {out} ({out.stat().st_size} bytes)")
+          PY
+          ls -lh public/voiceover/voiceover.mp3
+
+      - name: Fetch stock SFX samples (CC0)
+        if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' }}
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/Razee4315/coldframe/main/sfx"
+          for f in whoosh-1.wav click-soft-1.wav pop-1.wav confirm-1.wav drop-1.wav; do
+            curl -L --fail --retry 3 -o "public/sfx/$f" "$BASE/$f" || true
+          done
+          echo "SFX files:"
+          ls -lh public/sfx || true
+
+      # ---------- Raw video prep (raw-video-prep mode) ----------
+      - name: Download raw video from GitHub Release
+        if: ${{ steps.cfg.outputs.mode == 'raw-video-prep' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.cfg.outputs.release_tag }}
+          ASSET_NAME: ${{ steps.cfg.outputs.asset_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_TAG}" ]; then
+            echo "release_tag is required for raw-video-prep mode." >&2
+            exit 1
+          fi
+          mkdir -p out/prep/raw
+          if [ -n "${ASSET_NAME}" ]; then
+            gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --dir out/prep/raw --clobber
+          else
+            gh release download "${RELEASE_TAG}" --dir out/prep/raw --clobber
+          fi
+          VIDEO=$(find out/prep/raw -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.mkv' -o -iname '*.webm' \) | head -n 1)
+          if [ -z "$VIDEO" ]; then
+            echo "No video asset found in release ${RELEASE_TAG}." >&2
+            exit 1
+          fi
+          echo "RAW_VIDEO=$VIDEO" >> "$GITHUB_ENV"
+          echo "Selected raw video: $VIDEO"
+
+      - name: Cut silence with auto-editor
+        if: ${{ steps.cfg.outputs.mode == 'raw-video-prep' }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install auto-editor
+          auto-editor "$RAW_VIDEO" \
+            --margin 0.2sec \
+            --export video \
+            --output out/prep/cut-video.mp4 \
+            --no-open
+          ls -lh out/prep/cut-video.mp4
+
+      - name: Generate word-by-word transcript (faster-whisper)
+        if: ${{ steps.cfg.outputs.mode == 'raw-video-prep' }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install faster-whisper
+          python - <<'PY'
+          import json, os, pathlib
+          from faster_whisper import WhisperModel
+
+          video = os.environ["RAW_VIDEO"]
+          out_dir = pathlib.Path("out/prep")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          model = WhisperModel("small.en", device="cpu", compute_type="int8")
+          segments, info = model.transcribe(video, word_timestamps=True)
+
+          result = {"language": info.language, "language_probability": info.language_probability, "duration": info.duration, "segments": [], "words": []}
+          for seg in segments:
+              seg_obj = {"start": seg.start, "end": seg.end, "text": seg.text, "words": []}
+              for w in (seg.words or []):
+                  word = {"word": w.word, "start": w.start, "end": w.end, "probability": w.probability}
+                  seg_obj["words"].append(word)
+                  result["words"].append(word)
+              result["segments"].append(seg_obj)
+
+          (out_dir / "transcript.words.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+          with (out_dir / "transcript.words.tsv").open("w", encoding="utf-8") as f:
+              f.write("start\tend\tword\tprobability\n")
+              for w in result["words"]:
+                  f.write(f"{w['start']:.3f}\t{w['end']:.3f}\t{w['word']}\t{w.get('probability', 0):.3f}\n")
+          print(f"Wrote transcript ({len(result['words'])} words)")
+          PY
+
+      # ---------- Preview stills ----------
+      - name: Render 6 low-res preview stills
+        env:
+          COMPOSITION: ${{ steps.cfg.outputs.composition }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/stills
+          node node_modules/@remotion/cli/remotion-cli.js compositions src/index.ts > out/prep/compositions.txt 2>&1 || true
+
+          FRAMES=$(node - <<'NODE'
+          const fs = require('fs');
+          const compId = process.env.COMPOSITION;
+          let duration = 0;
+          try {
+            const root = fs.readFileSync('src/Root.tsx', 'utf8');
+            const m = root.match(/durationInFrames=\{(\d+)\}/);
+            if (m) duration = parseInt(m[1], 10);
+          } catch (e) {}
+          if (!duration) {
+            try {
+              const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
+              const lineRe = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+.*?(\\d+)\\s*\\(', 'm');
+              const m = txt.match(lineRe);
+              if (m) duration = parseInt(m[1], 10);
+            } catch (e) {}
+          }
+          if (!duration) duration = 900;
+          const count = 6;
+          const frames = [];
+          for (let i = 0; i < count; i++) frames.push(Math.round((i * (duration - 1)) / (count - 1)));
+          console.log(frames.join(','));
+          NODE
+          )
+          echo "Rendering frames: $FRAMES for composition: $COMPOSITION"
+          IFS=',' read -ra FRAME_LIST <<< "$FRAMES"
+          for FRAME in "${FRAME_LIST[@]}"; do
+            OUT="out/stills/${COMPOSITION}-frame-${FRAME}.png"
+            echo "Rendering frame $FRAME -> $OUT"
+            node node_modules/@remotion/cli/remotion-cli.js still "$COMPOSITION" "$OUT" --frame="$FRAME" --scale=0.5 --log=error
+          done
+          ls -lh out/stills
+
+      - name: Upload preview stills artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-stills-${{ steps.cfg.outputs.composition }}
+          path: out/stills/
+          if-no-files-found: error
+          retention-days: 14
+
+      # ---------- Final render (optional) ----------
+      - name: Render final 1080p MP4
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        env:
+          COMPOSITION: ${{ steps.cfg.outputs.composition }}
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/render
+          printf '%s' '{}' > out/render/props.json
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          echo "Rendering composition '$COMPOSITION' -> $OUTPUT"
+          node node_modules/@remotion/cli/remotion-cli.js render "$COMPOSITION" "$OUTPUT" \
+            --props=out/render/props.json \
+            --codec=h264 \
+            --crf=18 \
+            --image-format=jpeg \
+            --log=error
+          echo "Render complete:"
+          ls -lh "$OUTPUT"
+
+      - name: Verify output
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        env:
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+        run: |
+          set -euo pipefail
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          ls -lh "$OUTPUT"
+          if command -v ffprobe >/dev/null 2>&1; then
+            ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
+          else
+            node -e "const fs=require('fs'); const s=fs.statSync(process.argv[1]); console.log(JSON.stringify({bytes:s.size,mb:(s.size/1048576).toFixed(2)}))" "$OUTPUT" | tee out/render/ffprobe.txt
+          fi
+
+      - name: Upload final video artifact
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.cfg.outputs.output_name }}
+          path: out/render/${{ steps.cfg.outputs.output_name }}
+          if-no-files-found: error
+          retention-days: 14
+          archive: false
+
+      - name: Upload render metadata artifact
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: remotion-render-${{ steps.cfg.outputs.composition }}-metadata
+          path: |
+            out/render/ffprobe.txt
+            out/render/props.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        env:
+          MODE: ${{ steps.cfg.outputs.mode }}
+          COMPOSITION: ${{ steps.cfg.outputs.composition }}
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+          RENDER_FINAL: ${{ steps.cfg.outputs.render_final }}
+          TTS_VOICE: ${{ steps.cfg.outputs.tts_voice }}
+        run: |
+          {
+            echo "## Video pipeline complete"
+            echo ""
+            echo "- **Mode:** ${MODE}"
+            echo "- **Composition:** ${COMPOSITION}"
+            echo "- **Preview stills:** 6 low-res PNGs (artifact: \`preview-stills-${COMPOSITION}\`)"
+            if [ "${RENDER_FINAL}" = "true" ]; then
+              echo "- **Final MP4:** \`out/render/${OUTPUT_NAME}\` (artifact: \`${OUTPUT_NAME}\`, direct download, archive: false)"
+              echo "- **Voiceover:** edge-tts (${TTS_VOICE})"
+            else
+              echo "- **Final MP4:** skipped (render_final=false)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -21,3 +21,8 @@ When the user says **`REVIDEO`** (or "revideo"), treat it as a full video task w
 - Main workflow: `.github/workflows/video-pipeline.yml` (auto on push + manual `workflow_dispatch` backup).
 - Manual backups: `.github/workflows/preview-and-prep.yml`, `.github/workflows/render.yml`.
 - TTS default: `en-US-AriaNeural` (edge-tts), mode `tts-and-stock`, `render_final: true`.
+
+## Audio quality rule (do not repeat)
+- Never generate synthetic droning frequency-tone "music". Use proper CC0/licensed background music files in `public/music/` (or a user-provided track), ducked under narration.
+- Use proper CC0 SFX at subtle levels; keep voiceover clear/full volume.
+- Do not apply aggressive whole-mix loudnorm that pumps/ducks the voice.

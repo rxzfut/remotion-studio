@@ -57,7 +57,7 @@ jobs:
         run: npm ci --no-bin-links
 
       - name: Install Remotion Chrome dependencies
-        run: npx remotion browser ensure
+        run: npx --no-install remotion browser ensure
 
       - name: Generate TTS voiceover (bundled into the final MP4)
         run: |
@@ -103,7 +103,7 @@ jobs:
           OUTPUT="out/render/${OUTPUT_NAME}"
           echo "Rendering composition '$COMPOSITION' -> $OUTPUT"
 
-          npx remotion render "$COMPOSITION" "$OUTPUT" \
+          npx --no-install remotion render "$COMPOSITION" "$OUTPUT" \
             --props=out/render/props.json \
             --codec=h264 \
             --crf=18 \

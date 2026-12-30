@@ -65,7 +65,7 @@ jobs:
         run: npm ci
 
       - name: Install Remotion Chrome dependencies
-        run: npx remotion browser ensure
+        run: npx --no-install remotion browser ensure
 
       - name: Prepare output directories
         run: |
@@ -269,7 +269,7 @@ jobs:
           mkdir -p out/stills
 
           # Read composition metadata. Fall back to parsing Root.tsx, then 900 frames.
-          npx remotion compositions src/index.ts > out/prep/compositions.txt 2>&1 || true
+          npx --no-install remotion compositions src/index.ts > out/prep/compositions.txt 2>&1 || true
 
           # Compute 6 evenly spaced frames.
           FRAMES=$(node - <<'NODE'
@@ -284,7 +284,7 @@ jobs:
             if (m) duration = parseInt(m[1], 10);
           } catch (e) {}
 
-          // 2) Fallback: parse "npx remotion compositions" output.
+          // 2) Fallback: parse "npx --no-install remotion compositions" output.
           //    Format: "Main    30      1080x1920      900 (30.00 sec)"
           //    Columns: name  fps  dimensions  frames (duration)
           if (!duration) {
@@ -312,7 +312,7 @@ jobs:
           for FRAME in "${FRAME_LIST[@]}"; do
             OUT="out/stills/${COMPOSITION}-frame-${FRAME}.png"
             echo "Rendering frame $FRAME -> $OUT"
-            npx remotion still "$COMPOSITION" "$OUT" --frame="$FRAME" --scale=0.5 --log=error
+            npx --no-install remotion still "$COMPOSITION" "$OUT" --frame="$FRAME" --scale=0.5 --log=error
           done
 
           ls -lh out/stills

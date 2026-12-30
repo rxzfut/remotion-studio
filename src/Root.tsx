@@ -7,10 +7,10 @@ export const Root: React.FC = () => {
     <Composition
       id="Main"
       component={YouTubeShort}
-      durationInFrames={900}
+      durationInFrames={1800}
       fps={30}
-      width={1080}
-      height={1920}
+      width={1920}
+      height={1080}
       defaultProps={{ styleName: (config as any).style || "vox-editorial" }}
     />
   );

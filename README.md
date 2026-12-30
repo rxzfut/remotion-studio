@@ -6,7 +6,7 @@ This repository is set up as a ready-to-build Remotion project, with manual GitH
 
 ## What’s inside
 
-- **Remotion project** — a clean starter composition (`Main`, 1920×1080, 30 fps) in [`src/`](src/).
+- **Remotion project** — a 30-second vertical (9:16, 1080×1920, 30 fps) motion-graphics video (`Main`) in [`src/`](src/), with light SFX in [`public/sfx/`](public/sfx/).
 - **Preview & prep workflow** — generates prep assets and low-res preview stills on GitHub Actions.
 - **Render workflow** — renders a final 1080p MP4 on GitHub Actions and uploads it as a downloadable artifact.
 - **Creative direction skills** — local guidance for motion, sound, video rules, and cloud rendering in [`.claude/skills/`](.claude/skills/).

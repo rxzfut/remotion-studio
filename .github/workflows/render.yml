@@ -17,7 +17,7 @@ on:
         description: "Output filename (without path)"
         required: false
         type: string
-        default: "video-1080p.mp4"
+        default: "youtube-short-1080x1920.mp4"
 
 permissions:
   contents: read

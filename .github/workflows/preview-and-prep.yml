@@ -101,11 +101,12 @@ jobs:
         if: ${{ inputs.mode == 'tts-and-stock' }}
         run: |
           set -euo pipefail
-          # Small CC0 UI SFX samples from Kenney (hosted on kenney.nl) for prep/reference.
-          # Replace or extend with your own licensed assets as needed.
-          curl -L --fail --retry 3 -o public/sfx/click.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/click.wav" || true
-          curl -L --fail --retry 3 -o public/sfx/whoosh.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/whoosh.wav" || true
-          curl -L --fail --retry 3 -o public/sfx/mouse-click.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/mouse-click.wav" || true
+          # CC0 UI SFX samples from Razee4315/coldframe (Kenney/remotion-sfx sources; see coldframe LICENSE).
+          # These match the SFX used by the Remotion composition.
+          BASE="https://raw.githubusercontent.com/Razee4315/coldframe/main/sfx"
+          for f in whoosh-1.wav click-soft-1.wav pop-1.wav confirm-1.wav drop-1.wav; do
+            curl -L --fail --retry 3 -o "public/sfx/$f" "$BASE/$f" || true
+          done
           echo "Downloaded SFX files:"
           ls -lh public/sfx || true
 

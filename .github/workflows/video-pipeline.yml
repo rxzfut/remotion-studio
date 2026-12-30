@@ -439,16 +439,19 @@ jobs:
           const fs = require('fs');
           const compId = process.env.COMPOSITION;
           let duration = 0;
+          // Parse compositions output first (correct per composition).
           try {
-            const root = fs.readFileSync('src/Root.tsx', 'utf8');
-            const m = root.match(/durationInFrames=\{(\d+)\}/);
+            const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
+            const lineRe = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+.*?(\\d+)\\s*\\(', 'm');
+            const m = txt.match(lineRe);
             if (m) duration = parseInt(m[1], 10);
           } catch (e) {}
+          // Fallback: Root.tsx (match comp id block, else first).
           if (!duration) {
             try {
-              const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
-              const lineRe = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+.*?(\\d+)\\s*\\(', 'm');
-              const m = txt.match(lineRe);
+              const root = fs.readFileSync('src/Root.tsx', 'utf8');
+              const blockRe = new RegExp('id=["\']' + compId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '["\'][\\s\\S]*?durationInFrames=\\{(\\d+)\\}');
+              const m = root.match(blockRe) || root.match(/durationInFrames=\{(\d+)\}/);
               if (m) duration = parseInt(m[1], 10);
             } catch (e) {}
           }

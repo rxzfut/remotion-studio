@@ -6,7 +6,10 @@ on:
     paths:
       - "src/**"
       - "public/**"
+      - "scripts/**"
+      - "styles/**"
       - "video-config.json"
+      - ".github/workflows/video-pipeline.yml"
   workflow_dispatch:
     inputs:
       mode:
@@ -55,6 +58,11 @@ on:
         options:
           - "true"
           - "false"
+      style:
+        description: "Style pack (vox-editorial, dark-cinema, creator-punchy)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -95,6 +103,7 @@ jobs:
           INPUT_ASSET_NAME: ${{ inputs.asset_name }}
           INPUT_OUTPUT_NAME: ${{ inputs.output_name }}
           INPUT_RENDER_FINAL: ${{ inputs.render_final }}
+          INPUT_STYLE: ${{ inputs.style }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -111,6 +120,7 @@ jobs:
               "asset_name": "",
               "output_name": "youtube-short-1080x1920.mp4",
               "render_final": True,
+              "style": "vox-editorial",
           }
 
           # Load video-config.json if present
@@ -141,6 +151,7 @@ jobs:
               ov("release_tag", "INPUT_RELEASE_TAG")
               ov("asset_name", "INPUT_ASSET_NAME", allow_empty=True)
               ov("output_name", "INPUT_OUTPUT_NAME")
+              ov("style", "INPUT_STYLE")
               rf = os.environ.get("INPUT_RENDER_FINAL", "")
               if rf in ("true", "false"):
                   cfg["render_final"] = rf == "true"
@@ -176,7 +187,29 @@ jobs:
 
       - name: Prepare output directories
         run: |
-          mkdir -p public/assets public/sfx public/voiceover out/prep out/stills out/render
+          mkdir -p public/assets public/sfx public/voiceover public/textures public/music out/prep out/stills out/render data
+
+      - name: Generate studio assets (textures/SFX/ambience)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install pillow numpy
+          python scripts/generate_studio_assets.py
+
+      - name: Optional B-roll download (Pexels/Pixabay) or procedural fallback
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p public/assets
+          if [ -n "${PEXELS_API_KEY:-}" ]; then
+            echo "Pexels key present (download handled in pipeline extensions)."
+          elif [ -n "${PIXABAY_API_KEY:-}" ]; then
+            echo "Pixabay key present (download handled in pipeline extensions)."
+          else
+            echo "No B-roll API keys; using procedural/SVG scenes and local assets."
+          fi
 
       # ---------- TTS voiceover (tts-and-stock mode) ----------
       - name: Generate TTS voiceover
@@ -206,6 +239,17 @@ jobs:
           PY
           ls -lh public/voiceover/voiceover.mp3
 
+      - name: Master voiceover (FFmpeg vocal chain)
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          if [ -f public/voiceover/voiceover.mp3 ]; then
+            ffmpeg -y -i public/voiceover/voiceover.mp3 -af "highpass=f=80,lowpass=f=12000,equalizer=f=180:t=q:w=1:g=-2,equalizer=f=3500:t=q:w=1:g=2.5,acompressor=threshold=-18dB:ratio=3:attack=5:release=120:makeup=2,loudnorm=I=-16:TP=-1.5:LRA=11" -ar 44100 public/voiceover/voiceover.mastered.mp3
+            mv public/voiceover/voiceover.mastered.mp3 public/voiceover/voiceover.mp3
+            echo "Mastered voiceover:"
+            ls -lh public/voiceover/voiceover.mp3
+          fi
+
       - name: Fetch stock SFX samples (CC0)
         if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' }}
         run: |
@@ -216,6 +260,50 @@ jobs:
           done
           echo "SFX files:"
           ls -lh public/sfx || true
+
+      - name: Analyze music beats/onsets (if music present)
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, wave
+          from pathlib import Path
+          import numpy as np
+          music_dir = Path('public/music')
+          out = Path('data/beats.json')
+          out.parent.mkdir(parents=True, exist_ok=True)
+          music_files = list(music_dir.glob('*.wav')) + list(music_dir.glob('*.mp3'))
+          if not music_files:
+              out.write_text(json.dumps({'beats':[], 'source': None, 'note':'no music track found'}, indent=2))
+              print('No music track found; wrote empty data/beats.json')
+              raise SystemExit(0)
+          src = music_files[0]
+          # simple onset envelope from wav if available
+          if src.suffix.lower() == '.wav':
+              import wave
+              with wave.open(str(src),'rb') as wf:
+                  sr = wf.getframerate(); n = wf.getnframes(); ch = wf.getnchannels()
+                  data = np.frombuffer(wf.readframes(n), dtype=np.int16).astype(np.float32) / 32768.0
+              if ch > 1: data = data.reshape(-1,ch).mean(axis=1)
+              # frame energy
+              hop = int(sr*0.05); win = int(sr*0.1)
+              energies=[]
+              for i in range(0, max(1,len(data)-win), hop):
+                  seg=data[i:i+win]
+                  energies.append(float(np.sqrt(np.mean(seg*seg))+1e-9))
+              e=np.array(energies)
+              d=np.diff(e, prepend=e[0])
+              thresh = np.mean(d) + 1.5*np.std(d)
+              peaks=[i*hop/sr for i,v in enumerate(d) if v>thresh]
+              # thin peaks
+              thinned=[]; last=-99
+              for p in peaks:
+                  if p-last>0.25: thinned.append(round(p,3)); last=p
+              out.write_text(json.dumps({'source':str(src),'sr':sr,'beats':thinned[:400]}, indent=2))
+              print('Wrote', out, 'beats=', len(thinned))
+          else:
+              out.write_text(json.dumps({'source':str(src),'beats':[], 'note':'mp3 analysis skipped (provide wav for onset analysis)'}, indent=2))
+              print('Wrote placeholder for mp3')
+          PY
 
       # ---------- Raw video prep (raw-video-prep mode) ----------
       - name: Download raw video from GitHub Release
@@ -374,6 +462,20 @@ jobs:
             ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
           else
             node -e "const fs=require('fs'); const s=fs.statSync(process.argv[1]); console.log(JSON.stringify({bytes:s.size,mb:(s.size/1048576).toFixed(2)}))" "$OUTPUT" | tee out/render/ffprobe.txt
+          fi
+
+      - name: Final audio loudness pass (-14 LUFS target)
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        env:
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+        run: |
+          set -euo pipefail
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          if [ -f "$OUTPUT" ]; then
+            ffmpeg -y -i "$OUTPUT" -af "loudnorm=I=-14:TP=-1.5:LRA=11" -c:v copy -c:a aac -b:a 192k out/render/loudnorm.mp4
+            mv out/render/loudnorm.mp4 "$OUTPUT"
+            echo "Loudness-normalized output:"
+            ls -lh "$OUTPUT"
           fi
 
       - name: Upload final video artifact

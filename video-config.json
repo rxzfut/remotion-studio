@@ -6,5 +6,6 @@
   "release_tag": "raw-uploads",
   "asset_name": "",
   "output_name": "youtube-short-1080x1920.mp4",
-  "render_final": true
+  "render_final": true,
+  "style": "vox-editorial"
 }

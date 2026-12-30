@@ -119,7 +119,12 @@ jobs:
         run: |
           set -euo pipefail
           OUTPUT="out/render/${OUTPUT_NAME}"
-          ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
+          ls -lh "$OUTPUT"
+          if command -v ffprobe >/dev/null 2>&1; then
+            ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
+          else
+            node -e "const fs=require('fs'); const s=fs.statSync(process.argv[1]); console.log(JSON.stringify({bytes:s.size,mb:(s.size/1048576).toFixed(2)}))" "$OUTPUT" | tee out/render/ffprobe.txt
+          fi
 
       - name: Upload final video artifact
         uses: actions/upload-artifact@v7

@@ -32,3 +32,18 @@
 - TTS voiceover is primary (clear/full volume).
 - CC0 SFX are secondary (quieter, subtle accents for transitions/actions).
 - Audio should reinforce timing, not compete with narration.
+
+## Vox explainer style (paper collage)
+
+The videos are Vox-style paper-collage explainers: each beat is a collage "poster" built from
+torn/scissor-cut paper edges, tape, halftone dots, newspaper clippings, paper-stencil
+shapes, real paper drop-shadows, bold flat colors, printed cut-outs (NOT 3D, NOT CGI,
+NOT photoreal), with headline text baked in.
+
+- Torn edges: use clip-path polygons for panel cutouts.
+- Tape strips for paper texture.
+- Halftone + noise paper overlays.
+- Cut-out words (CutWord) with rotation and drop shadows.
+- Per-beat scenes (Hook, Idea, Script, Film&Edit, Package, CTA) with staggered/still motion.
+- Captions above the bottom 480px and right ~150px safe zone.
+- Audio: TTS voiceover (full volume) + CC0 SFX (quieter) synced via Remotion `<Audio>`.

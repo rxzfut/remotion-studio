@@ -1,0 +1,73 @@
+{
+  "project": "youtube-vox",
+  "topic": "Creating videos on YouTube",
+  "language": "en",
+  "aspect": "9:16",
+  "style": "collage",
+  "theme": "newsprint-editorial",
+  "arc": "hook_payoff",
+  "motion_style": "calm",
+  "constraints": "strict",
+  "voice": { "voice_id": "leo", "language": "en" },
+  "music": "epic cinematic orchestral, instrumental, no vocals",
+  "mix": { "music": 0.6, "voice": 1.25 },
+  "caption_style": "white",
+  "captions": true,
+  "watermark": "Made with Atlas Cloud",
+  "beats": [
+    {
+      "id": 1,
+      "title_en": "BEFORE",
+      "narration": "Want to make YouTube videos people actually watch?",
+      "shots": [
+        { "id": "a", "dur": 5, "title": true, "shot_size": "WIDE", "camera_move": "push_in", "scene": "paper collage poster: play cut-out, scrap pieces, hook text", "element_motion": "play cut-out pulses, scrap pieces drift" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "parallax", "scene": "close-up of play cut-out and WATCH label", "element_motion": "cut-out tilts" }
+      ]
+    },
+    {
+      "id": 2,
+      "title_en": "ONE IDEA",
+      "narration": "Start with one clear idea.",
+      "shots": [
+        { "id": "a", "dur": 5, "title": true, "shot_size": "WIDE", "camera_move": "pan", "scene": "paper collage poster: three stacked cards", "element_motion": "cards slide in from left" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "parallax", "scene": "close-up of the cards", "element_motion": "cards shift" }
+      ]
+    },
+    {
+      "id": 3,
+      "title_en": "STRONG HOOK",
+      "narration": "Write a strong hook.",
+      "shots": [
+        { "id": "a", "dur": 5, "title": true, "shot_size": "WIDE", "camera_move": "pull_out", "scene": "paper collage poster: script strip typing", "element_motion": "typed text grows" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "tilt", "scene": "close-up of script strip", "element_motion": "text cursor blinks" }
+      ]
+    },
+    {
+      "id": 4,
+      "title_en": "FILM SIMPLE",
+      "narration": "Film simple. Edit tight.",
+      "shots": [
+        { "id": "a", "dur": 5, "title": true, "shot_size": "WIDE", "camera_move": "static", "scene": "paper collage poster: timeline with cuts", "element_motion": "cuts appear" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "static", "scene": "close-up of timeline", "element_motion": "none" }
+      ]
+    },
+    {
+      "id": 5,
+      "title_en": "PACKAGE WELL",
+      "narration": "Package it well.",
+      "shots": [
+        { "id": "a", "dur": 5, "title": true, "shot_size": "WIDE", "camera_move": "push_in", "scene": "paper collage poster: thumbnail mockup", "element_motion": "button press" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "parallax", "scene": "close-up of thumbnail", "element_motion": "label pulse" }
+      ]
+    },
+    {
+      "id": 6,
+      "title_en": "CTA",
+      "narration": "Create. Upload. Grow.",
+      "shots": [
+        { "id": "a", "dur": 5, "title": false, "shot_size": "WIDE", "camera_move": "static", "scene": "dark poster: three big cut words", "element_motion": "words fade in" },
+        { "id": "b", "dur": 5, "title": false, "shot_size": "CLOSE", "camera_move": "static", "scene": "close-up of CTA words", "element_motion": "none" }
+      ]
+    }
+  ]
+}

@@ -182,15 +182,15 @@ export const YouTubeShort: React.FC<YouTubeShortProps> = ({ styleName = "vox-edi
   const style = getStyle(styleName);
   const cutFrames = [0, 225, 450, 675, 900, 1110, 1320, 1530];
   const sfx = [
-    { frame: 0, src: "sfx/whoosh-1.wav", volume: 0.18, duration: 20 },
-    { frame: 0, src: "sfx/sub-drop.wav", volume: 0.16, duration: 30 },
+    { frame: 0, src: "sfx/whoosh-1.wav", volume: 0.12, duration: 20 },
+    { frame: 0, src: "sfx/sub-drop.wav", volume: 0.10, duration: 30 },
     ...cutFrames.slice(1).flatMap((f) => ([
-      { frame: Math.max(0, f - 24), src: "sfx/riser.wav", volume: 0.08, duration: 28 },
-      { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.16, duration: 20 },
-      { frame: f, src: "sfx/sub-drop.wav", volume: 0.12, duration: 24 },
-      { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.08, duration: 12 },
+      { frame: Math.max(0, f - 24), src: "sfx/riser.wav", volume: 0.05, duration: 28 },
+      { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.10, duration: 20 },
+      { frame: f, src: "sfx/sub-drop.wav", volume: 0.08, duration: 24 },
+      { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.06, duration: 12 },
     ])),
-    { frame: 1760, src: "sfx/confirm-1.wav", volume: 0.14, duration: 40 },
+    { frame: 1760, src: "sfx/confirm-1.wav", volume: 0.10, duration: 40 },
   ];
 
   return (
@@ -246,22 +246,13 @@ export const YouTubeShort: React.FC<YouTubeShortProps> = ({ styleName = "vox-edi
         <ChromaticImpact at={1530} duration={4} intensity={10} />
       </CameraRig>
 
-      {/* Voiceover */}
+      {/* Voiceover (clear, full volume) */}
       <Sequence from={10}>
         <Audio src={staticFile("voiceover/voiceover.mp3")} volume={1} />
       </Sequence>
 
-      {/* Music bed (auto-ducked feel via lower base volume) */}
-      <Audio src={staticFile("music/ambient-bed.mp3")} volume={(f) => {
-        // duck under VO (starts ~10s in, ends ~1750) then swell at end
-        const duck = f > 20 && f < 1700 ? 0.16 : 0.30;
-        const fadeIn = interpolate(f, [0, 45], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-        const fadeOut = interpolate(f, [1720, 1800], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-        return duck * fadeIn * fadeOut;
-      }} />
-
+      {/* SFX only (no drone music bed). Keep subtle. */}
       <SfxLayer cues={sfx} />
-      <AmbientBed src="sfx/room-tone.wav" volume={style.audio.ambient} />
     </AbsoluteFill>
   );
 };

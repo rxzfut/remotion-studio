@@ -275,22 +275,28 @@ jobs:
           FRAMES=$(node - <<'NODE'
           const fs = require('fs');
           const compId = process.env.COMPOSITION;
-          let duration = 900;
-          // Try parsing "npx remotion compositions" text output (e.g. "Main  900  30  1080x1920").
+          let duration = 0;
+
+          // 1) Prefer reading durationInFrames from src/Root.tsx (reliable for this repo).
           try {
-            const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
-            const re = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&') + '\\s+(\\d+)\\s+', 'm');
-            const m = txt.match(re);
+            const root = fs.readFileSync('src/Root.tsx', 'utf8');
+            const m = root.match(/durationInFrames=\{(\d+)\}/);
             if (m) duration = parseInt(m[1], 10);
           } catch (e) {}
-          // Fallback: read durationInFrames from Root.tsx.
-          if (duration === 900) {
+
+          // 2) Fallback: parse "npx remotion compositions" output.
+          //    Format: "Main    30      1080x1920      900 (30.00 sec)"
+          //    Columns: name  fps  dimensions  frames (duration)
+          if (!duration) {
             try {
-              const root = fs.readFileSync('src/Root.tsx', 'utf8');
-              const m = root.match(/durationInFrames=\\{(\\d+)\\}/);
+              const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
+              const lineRe = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&') + '\\s+.*?(\\d+)\\s*\\(', 'm');
+              const m = txt.match(lineRe);
               if (m) duration = parseInt(m[1], 10);
             } catch (e) {}
           }
+
+          if (!duration) duration = 900;
           const count = 6;
           const frames = [];
           for (let i = 0; i < count; i++) {

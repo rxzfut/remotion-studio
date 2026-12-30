@@ -1073,6 +1073,11 @@ const CTAScene: React.FC = () => {
 export const YouTubeShort: React.FC = () => {
   return (
     <AbsoluteFill style={{ backgroundColor: palette.bg }}>
+      {/* TTS voiceover narration (bundled/generated as public/voiceover/voiceover.mp3). */}
+      <Sequence from={8}>
+        <Audio src={staticFile("voiceover/voiceover.mp3")} volume={1} />
+      </Sequence>
+
       {/* Light sound effects (kept subtle). Files are bundled in public/sfx. */}
       <Sequence from={0} durationInFrames={30}>
         <Audio src={staticFile("sfx/whoosh-1.wav")} volume={0.18} />

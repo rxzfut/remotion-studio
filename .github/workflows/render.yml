@@ -18,6 +18,16 @@ on:
         required: false
         type: string
         default: "youtube-short-1080x1920.mp4"
+      tts_text:
+        description: "Narration text (edge-tts). Leave default to match the video script."
+        required: false
+        type: string
+        default: "Want to make YouTube videos people actually watch? Start with one clear idea. One video, one message. Write a strong hook and win the first ten seconds. Film simple, edit tight, and keep the pace moving. Package it well with a strong thumbnail and title, then publish. Create. Upload. Grow."
+      tts_voice:
+        description: "edge-tts voice"
+        required: false
+        type: string
+        default: en-US-AriaNeural
 
 permissions:
   contents: read
@@ -38,11 +48,43 @@ jobs:
           node-version: 20
           cache: npm
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Install Node dependencies
-        run: npm ci
+        run: npm ci --no-bin-links
 
       - name: Install Remotion Chrome dependencies
         run: npx remotion browser ensure
+
+      - name: Generate TTS voiceover (bundled into the final MP4)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install edge-tts
+          mkdir -p public/voiceover
+          python - <<'PY'
+          import asyncio, os, pathlib
+          import edge_tts
+
+          text = os.environ["TTS_TEXT"].strip()
+          voice = os.environ["TTS_VOICE"].strip()
+          out = pathlib.Path("public/voiceover/voiceover.mp3")
+          out.parent.mkdir(parents=True, exist_ok=True)
+
+          async def main():
+              communicate = edge_tts.Communicate(text, voice)
+              await communicate.save(str(out))
+
+          asyncio.run(main())
+          print(f"Wrote {out} ({out.stat().st_size} bytes)")
+          PY
+          ls -lh public/voiceover/voiceover.mp3
+        env:
+          TTS_TEXT: ${{ inputs.tts_text }}
+          TTS_VOICE: ${{ inputs.tts_voice }}
 
       - name: Render final 1080p MP4
         env:
@@ -80,11 +122,19 @@ jobs:
           ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
 
       - name: Upload final video artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: remotion-render-${{ inputs.composition }}
+          path: out/render/${{ inputs.output_name }}
+          if-no-files-found: error
+          retention-days: 14
+          archive: false
+
+      - name: Upload render metadata artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: remotion-render-${{ inputs.composition }}-metadata
           path: |
-            out/render/${{ inputs.output_name }}
             out/render/ffprobe.txt
             out/render/props.json
           if-no-files-found: error
@@ -98,5 +148,6 @@ jobs:
             echo "- **Composition:** ${{ inputs.composition }}"
             echo "- **Output:** \`out/render/${{ inputs.output_name }}\`"
             echo "- **Codec:** h264 (CRF 18)"
-            echo "- **Artifact:** \`remotion-render-${{ inputs.composition }}\` (downloadable from this run)"
+            echo "- **Voiceover:** edge-tts (${{ inputs.tts_voice }}) bundled into the MP4"
+            echo "- **Artifact:** \`${{ inputs.output_name }}\` (direct MP4 download via upload-artifact@v7, archive: false)"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -208,13 +208,55 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p public/assets
-          if [ -n "${PEXELS_API_KEY:-}" ]; then
-            echo "Pexels key present (download handled in pipeline extensions)."
-          elif [ -n "${PIXABAY_API_KEY:-}" ]; then
-            echo "Pixabay key present (download handled in pipeline extensions)."
-          else
-            echo "No B-roll API keys; using procedural/SVG scenes and local assets."
-          fi
+          python - <<'PY'
+          import os, json, urllib.request, urllib.parse, pathlib
+          out = pathlib.Path('public/assets')
+          out.mkdir(parents=True, exist_ok=True)
+          pexels = os.environ.get('PEXELS_API_KEY','').strip()
+          pixabay = os.environ.get('PIXABAY_API_KEY','').strip()
+          def download(url, name):
+              req = urllib.request.Request(url, headers={'User-Agent':'remotion-studio/1.0'})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  data = r.read()
+              p = out / name
+              p.write_bytes(data)
+              print('downloaded', p, len(data))
+              return p
+          try:
+              if pexels:
+                  q = urllib.parse.quote('creating youtube video creator desk')
+                  req = urllib.request.Request(f'https://api.pexels.com/videos/search?query={q}&per_page=2&orientation=portrait', headers={'Authorization': pexels})
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      data = json.loads(r.read().decode())
+                  videos = data.get('videos', [])
+                  for i, v in enumerate(videos[:2]):
+                      files = v.get('video_files', [])
+                      # pick smallest mp4
+                      mp4s = [f for f in files if f.get('file_type')=='video/mp4' and f.get('width')]
+                      mp4s.sort(key=lambda f: f.get('width',9999))
+                      if mp4s:
+                          download(mp4s[0]['link'], f'broll-pexels-{i+1}.mp4')
+                  if not videos:
+                      print('Pexels: no results; using procedural fallback.')
+              elif pixabay:
+                  q = urllib.parse.quote('youtube creator video')
+                  url = f'https://pixabay.com/api/videos/?key={pixabay}&q={q}&per_page=3'
+                  with urllib.request.urlopen(url, timeout=30) as r:
+                      data = json.loads(r.read().decode())
+                  hits = data.get('hits', [])
+                  for i, h in enumerate(hits[:2]):
+                      vids = h.get('videos', {})
+                      # pick small/medium
+                      pick = vids.get('medium') or vids.get('small') or vids.get('tiny')
+                      if pick and pick.get('url'):
+                          download(pick['url'], f'broll-pixabay-{i+1}.mp4')
+                  if not hits:
+                      print('Pixabay: no results; using procedural fallback.')
+              else:
+                  print('No B-roll API keys; using procedural/SVG scenes and local assets.')
+          except Exception as e:
+              print('B-roll download skipped (fallback to procedural):', e)
+          PY
 
       # ---------- TTS voiceover (tts-and-stock mode) ----------
       - name: Generate TTS voiceover

@@ -53,10 +53,15 @@ export const AmbientBed: React.FC<{ src: string; volume?: number }> = ({ src, vo
 export const defaultCutSfx = (cutFrames: number[]): SfxCue[] => {
   const cues: SfxCue[] = [];
   cutFrames.forEach((f, i) => {
-    // whoosh peaking on cut
-    cues.push({ frame: Math.max(0, f - 8), src: "sfx/whoosh-1.wav", volume: 0.16, duration: 25 });
-    // sub hit on impact
-    cues.push({ frame: f, src: "sfx/drop-1.wav", volume: 0.12, duration: 20 });
+    if (f <= 0) return; // skip first frame
+    // riser starting 20-25 frames before cut
+    cues.push({ frame: Math.max(0, f - 24), src: "sfx/riser.wav", volume: 0.10, duration: 28 });
+    // whoosh peaking ON the cut frame (start so peak lands on cut; whoosh is short)
+    cues.push({ frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.18, duration: 20 });
+    // sub-bass hit on cut
+    cues.push({ frame: f, src: "sfx/sub-drop.wav", volume: 0.14, duration: 24 });
+    // micro UI click / paper foley slightly after
+    cues.push({ frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.10, duration: 12 });
   });
   return cues;
 };

@@ -5,9 +5,11 @@ import { TexturesOverlay } from "./fx/TexturesOverlay";
 import { ChromaticImpact } from "./fx/ChromaticImpact";
 import { SfxLayer, AmbientBed, defaultCutSfx } from "./fx/AudioMixer";
 import { getStyle } from "../styles";
+import "../styles/fonts"; // load Google Fonts via @remotion/google-fonts
 
-const style = getStyle("vox-editorial");
-const P = { ...style.palette, yellow: "#F2C14E", red: style.palette.accent2, blue: "#2E5AA7", teal: "#1F8A70", olive: "#7A8C5A", cream: style.palette.bg, paper: style.palette.paper, ink: style.palette.ink, black: "#111111" };
+export type YouTubeShortProps = { styleName?: string };
+const defaultStyle = getStyle("vox-editorial");
+const P = { ...defaultStyle.palette, yellow: "#F2C14E", red: defaultStyle.palette.accent2, blue: "#2E5AA7", teal: "#1F8A70", olive: "#7A8C5A", cream: defaultStyle.palette.bg, paper: defaultStyle.palette.paper, ink: defaultStyle.palette.ink, black: "#111111" };
 
 const SAFE_BOTTOM = 480;
 const SAFE_RIGHT = 150;
@@ -203,23 +205,20 @@ const CTAScene: React.FC = () => {
   );
 };
 
-export const YouTubeShort: React.FC = () => {
+export const YouTubeShort: React.FC<YouTubeShortProps> = ({ styleName = "vox-editorial" }) => {
+  const style = getStyle(styleName);
   const cutFrames = [0, 150, 300, 450, 600, 750];
-  const sfx = [
-    ...defaultCutSfx(cutFrames.slice(1)),
-    { frame: 120, src: "sfx/riser.wav", volume: 0.10, duration: 35 },
-    { frame: 720, src: "sfx/riser.wav", volume: 0.10, duration: 35 },
-  ];
+  const sfx = defaultCutSfx(cutFrames);
   return (
-    <AbsoluteFill style={{ backgroundColor: P.cream }}>
-      <CameraRig beats={[{ frame: 0, punch: 0.05, shake: 10 }, { frame: 150, punch: 0.04 }, { frame: 300, punch: 0.04 }, { frame: 450, punch: 0.04 }, { frame: 600, punch: 0.04 }, { frame: 750, punch: 0.06, shake: 12 }]} drift={0.9}>
+    <AbsoluteFill style={{ backgroundColor: style.palette.bg }}>
+      <CameraRig beats={[{ frame: 0, punch: style.motion.punch, shake: 10 }, { frame: 150, punch: style.motion.punch * 0.8 }, { frame: 300, punch: style.motion.punch * 0.8 }, { frame: 450, punch: style.motion.punch * 0.8 }, { frame: 600, punch: style.motion.punch * 0.8 }, { frame: 750, punch: style.motion.punch * 1.2, shake: 12 }]} drift={style.motion.drift}>
         <Sequence from={0} durationInFrames={150}><HookScene /></Sequence>
         <Sequence from={150} durationInFrames={150}><IdeaScene /></Sequence>
         <Sequence from={300} durationInFrames={150}><ScriptScene /></Sequence>
         <Sequence from={450} durationInFrames={150}><FilmEditScene /></Sequence>
         <Sequence from={600} durationInFrames={150}><PackageScene /></Sequence>
         <Sequence from={750} durationInFrames={150}><CTAScene /></Sequence>
-        <TexturesOverlay grade="warm" grain={0.16} vignette={0.38} halftone={false} lightLeaks={[20, 320, 760]} />
+        <TexturesOverlay grade={style.textures.grade} grain={style.textures.grain} vignette={style.textures.vignette} halftone={style.textures.halftone} lightLeaks={[20, 320, 760]} />
         <ChromaticImpact at={0} duration={3} intensity={12} />
         <ChromaticImpact at={750} duration={4} intensity={10} />
       </CameraRig>
@@ -231,7 +230,7 @@ export const YouTubeShort: React.FC = () => {
 
       {/* SFX + ambience */}
       <SfxLayer cues={sfx} />
-      <AmbientBed src="sfx/room-tone.wav" volume={0.03} />
+      <AmbientBed src="sfx/room-tone.wav" volume={style.audio.ambient} />
     </AbsoluteFill>
   );
 };

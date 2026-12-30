@@ -1,0 +1,346 @@
+name: Preview and Prep
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Prep mode"
+        required: true
+        type: choice
+        default: tts-and-stock
+        options:
+          - tts-and-stock
+          - raw-video-prep
+      composition:
+        description: "Remotion composition ID to preview"
+        required: true
+        type: string
+        default: Main
+      tts_text:
+        description: "Text to speak (tts-and-stock mode)"
+        required: false
+        type: string
+        default: "Welcome to Remotion Studio. This is a preview voiceover."
+      tts_voice:
+        description: "edge-tts voice (e.g. en-US-AriaNeural)"
+        required: false
+        type: string
+        default: en-US-AriaNeural
+      release_tag:
+        description: "GitHub Release tag containing the raw video (raw-video-prep mode)"
+        required: false
+        type: string
+        default: ""
+      asset_name:
+        description: "Raw video asset filename in the release (raw-video-prep mode; empty = first video asset)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  preview-and-prep:
+    name: Prep assets and render preview stills
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Remotion Chrome dependencies
+        run: npx remotion browser ensure
+
+      - name: Prepare output directories
+        run: |
+          mkdir -p public/assets public/sfx public/voiceover out/prep out/stills
+
+      # ---------- Mode: tts-and-stock ----------
+      - name: Generate voiceover with edge-tts
+        if: ${{ inputs.mode == 'tts-and-stock' }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install edge-tts
+          python - <<'PY'
+          import asyncio, os, pathlib
+          import edge_tts
+
+          text = os.environ["TTS_TEXT"].strip()
+          voice = os.environ["TTS_VOICE"].strip()
+          out = pathlib.Path("public/voiceover/voiceover.mp3")
+          out.parent.mkdir(parents=True, exist_ok=True)
+
+          async def main():
+              communicate = edge_tts.Communicate(text, voice)
+              await communicate.save(str(out))
+
+          asyncio.run(main())
+          print(f"Wrote {out} ({out.stat().st_size} bytes)")
+          PY
+        env:
+          TTS_TEXT: ${{ inputs.tts_text }}
+          TTS_VOICE: ${{ inputs.tts_voice }}
+
+      - name: Fetch stock SFX samples (CC0)
+        if: ${{ inputs.mode == 'tts-and-stock' }}
+        run: |
+          set -euo pipefail
+          # Small CC0 UI SFX samples from Kenney (hosted on kenney.nl) for prep/reference.
+          # Replace or extend with your own licensed assets as needed.
+          curl -L --fail --retry 3 -o public/sfx/click.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/click.wav" || true
+          curl -L --fail --retry 3 -o public/sfx/whoosh.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/whoosh.wav" || true
+          curl -L --fail --retry 3 -o public/sfx/mouse-click.wav "https://github.com/Remotion-Dev/remotion/raw/main/packages/sfx/src/mouse-click.wav" || true
+          echo "Downloaded SFX files:"
+          ls -lh public/sfx || true
+
+      - name: Fetch stock footage sample (Pexels, optional)
+        if: ${{ inputs.mode == 'tts-and-stock' }}
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PEXELS_API_KEY:-}" ]; then
+            echo "PEXELS_API_KEY secret not set; skipping stock footage download."
+            echo "Add a PEXELS_API_KEY repository secret to enable automatic stock footage fetch."
+            exit 0
+          fi
+          python - <<'PY'
+          import json, os, pathlib, urllib.request
+
+          api_key = os.environ["PEXELS_API_KEY"]
+          query = "technology abstract"
+          req = urllib.request.Request(
+              f"https://api.pexels.com/videos/search?query={query.replace(' ', '%20')}&per_page=1&orientation=landscape",
+              headers={"Authorization": api_key},
+          )
+          with urllib.request.urlopen(req, timeout=30) as r:
+              data = json.loads(r.read().decode())
+          videos = data.get("videos", [])
+          if not videos:
+              print("No Pexels videos found; skipping.")
+              raise SystemExit(0)
+          video_files = videos[0].get("video_files", [])
+          # Pick the smallest HD-ish file to keep prep fast.
+          video_files = sorted(video_files, key=lambda f: f.get("width", 99999) * f.get("height", 99999))
+          chosen = None
+          for f in video_files:
+              if (f.get("width") or 0) >= 1280:
+                  chosen = f
+                  break
+          chosen = chosen or (video_files[0] if video_files else None)
+          if not chosen:
+              print("No downloadable video file found; skipping.")
+              raise SystemExit(0)
+          url = chosen["link"]
+          out = pathlib.Path("public/assets/stock-footage.mp4")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          print(f"Downloading {url} -> {out}")
+          urllib.request.urlretrieve(url, out)
+          print(f"Wrote {out} ({out.stat().st_size} bytes)")
+          PY
+
+      # ---------- Mode: raw-video-prep ----------
+      - name: Download raw video from GitHub Release
+        if: ${{ inputs.mode == 'raw-video-prep' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ASSET_NAME: ${{ inputs.asset_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_TAG}" ]; then
+            echo "release_tag input is required for raw-video-prep mode." >&2
+            exit 1
+          fi
+          mkdir -p out/prep/raw
+          if [ -n "${ASSET_NAME}" ]; then
+            gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --dir out/prep/raw --clobber
+          else
+            # Download the first video-like asset.
+            gh release download "${RELEASE_TAG}" --dir out/prep/raw --clobber
+          fi
+          echo "Downloaded assets:"
+          ls -lh out/prep/raw
+          # Pick the first video file as the input.
+          VIDEO=$(find out/prep/raw -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.mkv' -o -iname '*.webm' \) | head -n 1)
+          if [ -z "$VIDEO" ]; then
+            echo "No video asset found in release ${RELEASE_TAG}." >&2
+            exit 1
+          fi
+          echo "RAW_VIDEO=$VIDEO" >> "$GITHUB_ENV"
+          echo "Selected raw video: $VIDEO"
+
+      - name: Cut silence with auto-editor
+        if: ${{ inputs.mode == 'raw-video-prep' }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install auto-editor
+          auto-editor "$RAW_VIDEO" \
+            --margin 0.2sec \
+            --export video \
+            --output out/prep/cut-video.mp4 \
+            --no-open
+          echo "Cut video:"
+          ls -lh out/prep/cut-video.mp4
+
+      - name: Generate word-by-word transcript (faster-whisper)
+        if: ${{ inputs.mode == 'raw-video-prep' }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install faster-whisper
+          python - <<'PY'
+          import json, os, pathlib
+          from faster_whisper import WhisperModel
+
+          video = os.environ["RAW_VIDEO"]
+          out_dir = pathlib.Path("out/prep")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          # small.en keeps CI fast; change to "medium" or "large-v3" for higher accuracy.
+          model = WhisperModel("small.en", device="cpu", compute_type="int8")
+          segments, info = model.transcribe(video, word_timestamps=True)
+
+          result = {
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "duration": info.duration,
+              "segments": [],
+          }
+
+          for seg in segments:
+              seg_obj = {
+                  "start": seg.start,
+                  "end": seg.end,
+                  "text": seg.text,
+                  "words": [],
+              }
+              for w in (seg.words or []):
+                  seg_obj["words"].append({
+                      "word": w.word,
+                      "start": w.start,
+                      "end": w.end,
+                      "probability": w.probability,
+                  })
+              result["segments"].append(seg_obj)
+
+          # Full word-by-word flat list for easy downstream use.
+          result["words"] = [
+              w for seg in result["segments"] for w in seg["words"]
+          ]
+
+          json_path = out_dir / "transcript.words.json"
+          json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+          # Also write a simple TSV: start\tend\tword
+          tsv_path = out_dir / "transcript.words.tsv"
+          with tsv_path.open("w", encoding="utf-8") as f:
+              f.write("start\tend\tword\tprobability\n")
+              for w in result["words"]:
+                  f.write(f"{w['start']:.3f}\t{w['end']:.3f}\t{w['word']}\t{w.get('probability', 0):.3f}\n")
+
+          print(f"Wrote {json_path} ({len(result['words'])} words)")
+          print(f"Wrote {tsv_path}")
+          PY
+
+      # ---------- Preview stills (both modes) ----------
+      - name: Render 6 low-res preview stills
+        run: |
+          set -euo pipefail
+          COMPOSITION="${{ inputs.composition }}"
+          mkdir -p out/stills
+
+          # Read composition metadata (duration/fps) via Remotion CLI.
+          npx remotion compositions --json > out/prep/compositions.json || true
+
+          # Compute 6 evenly spaced frames. Fall back to 0..149 if metadata isn't available.
+          FRAMES=$(node - <<'NODE'
+          const fs = require('fs');
+          const compId = process.env.COMPOSITION;
+          let duration = 150;
+          try {
+            const data = JSON.parse(fs.readFileSync('out/prep/compositions.json', 'utf8'));
+            const comps = Array.isArray(data) ? data : (data.compositions || []);
+            const match = comps.find(c => c.id === compId) || comps[0];
+            if (match && match.durationInFrames) duration = match.durationInFrames;
+          } catch (e) {
+            // default
+          }
+          const count = 6;
+          const frames = [];
+          for (let i = 0; i < count; i++) {
+            const f = Math.round((i * (duration - 1)) / (count - 1));
+            frames.push(f);
+          }
+          console.log(frames.join(','));
+          NODE
+          )
+          echo "Rendering frames: $FRAMES for composition: $COMPOSITION"
+
+          IFS=',' read -ra FRAME_LIST <<< "$FRAMES"
+          for FRAME in "${FRAME_LIST[@]}"; do
+            OUT="out/stills/${COMPOSITION}-frame-${FRAME}.png"
+            echo "Rendering frame $FRAME -> $OUT"
+            npx remotion still "$COMPOSITION" "$OUT" --frame="$FRAME" --scale=0.5 --log=error
+          done
+
+          ls -lh out/stills
+        env:
+          COMPOSITION: ${{ inputs.composition }}
+
+      - name: Upload preview stills artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-stills-${{ inputs.composition }}
+          path: out/stills/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload prep outputs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prep-outputs-${{ inputs.mode }}
+          path: |
+            out/prep/
+            public/voiceover/
+            public/sfx/
+            public/assets/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summary
+        run: |
+          {
+            echo "## Preview & Prep complete"
+            echo ""
+            echo "- **Mode:** ${{ inputs.mode }}"
+            echo "- **Composition:** ${{ inputs.composition }}"
+            echo "- **Preview stills:** 6 low-res PNGs (scale 0.5), uploaded as artifact \`preview-stills-${{ inputs.composition }}\`"
+            echo "- **Prep outputs:** uploaded as artifact \`prep-outputs-${{ inputs.mode }}\`"
+            if [ "${{ inputs.mode }}" = "tts-and-stock" ]; then
+              echo "- **Voiceover:** \`public/voiceover/voiceover.mp3\` (edge-tts, voice: ${{ inputs.tts_voice }})"
+              echo "- **Stock SFX:** \`public/sfx/\` (CC0 samples)"
+              echo "- **Stock footage:** downloaded when \`PEXELS_API_KEY\` secret is set"
+            else
+              echo "- **Raw video source:** release \`${{ inputs.release_tag }}\` / \`${{ inputs.asset_name || '(first video asset)' }}\`"
+              echo "- **Silence-cut video:** \`out/prep/cut-video.mp4\`"
+              echo "- **Word-by-word transcript:** \`out/prep/transcript.words.json\` and \`out/prep/transcript.words.tsv\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

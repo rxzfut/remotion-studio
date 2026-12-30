@@ -1,0 +1,102 @@
+name: Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: "Remotion composition ID to render"
+        required: true
+        type: string
+        default: Main
+      props:
+        description: "Optional JSON props to pass to the composition"
+        required: false
+        type: string
+        default: "{}"
+      output_name:
+        description: "Output filename (without path)"
+        required: false
+        type: string
+        default: "video-1080p.mp4"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render final 1080p MP4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Remotion Chrome dependencies
+        run: npx remotion browser ensure
+
+      - name: Render final 1080p MP4
+        env:
+          COMPOSITION: ${{ inputs.composition }}
+          PROPS: ${{ inputs.props }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/render
+
+          # Write props to a file to avoid shell-quoting issues.
+          printf '%s' "$PROPS" > out/render/props.json
+          echo "Props:"
+          cat out/render/props.json
+
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          echo "Rendering composition '$COMPOSITION' -> $OUTPUT"
+
+          npx remotion render "$COMPOSITION" "$OUTPUT" \
+            --props=out/render/props.json \
+            --codec=h264 \
+            --crf=18 \
+            --image-format=jpeg \
+            --log=error
+
+          echo "Render complete:"
+          ls -lh "$OUTPUT"
+
+      - name: Verify output
+        env:
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          ffprobe -v error -show_entries format=duration,size,bit_rate -show_streams "$OUTPUT" | tee out/render/ffprobe.txt
+
+      - name: Upload final video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remotion-render-${{ inputs.composition }}
+          path: |
+            out/render/${{ inputs.output_name }}
+            out/render/ffprobe.txt
+            out/render/props.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        run: |
+          {
+            echo "## Render complete"
+            echo ""
+            echo "- **Composition:** ${{ inputs.composition }}"
+            echo "- **Output:** \`out/render/${{ inputs.output_name }}\`"
+            echo "- **Codec:** h264 (CRF 18)"
+            echo "- **Artifact:** \`remotion-render-${{ inputs.composition }}\` (downloadable from this run)"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -92,6 +92,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
       - name: Load config (video-config.json + dispatch overrides)
         id: cfg
         env:
@@ -240,7 +245,7 @@ jobs:
           ls -lh public/voiceover/voiceover.mp3
 
       - name: Master voiceover (FFmpeg vocal chain)
-        if: ${{ always() }}
+        if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' || steps.cfg.outputs.mode == 'raw-video-prep' }}
         run: |
           set -euo pipefail
           if [ -f public/voiceover/voiceover.mp3 ]; then

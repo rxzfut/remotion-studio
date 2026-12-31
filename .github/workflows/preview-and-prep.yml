@@ -313,7 +313,7 @@ jobs:
           COMPOSITION="${{ inputs.composition }}"
           mkdir -p out/stills
 
-          # Read composition metadata. Fall back to parsing Root.tsx, then 900 frames.
+          # Read composition metadata (fallback for frame computation).
           node node_modules/@remotion/cli/remotion-cli.js compositions src/index.ts > out/prep/compositions.txt 2>&1 || true
 
           # Compute 6 evenly spaced frames.
@@ -321,33 +321,25 @@ jobs:
           const fs = require('fs');
           const compId = process.env.COMPOSITION;
           let duration = 0;
-
-          // 1) Prefer reading durationInFrames from src/Root.tsx (reliable for this repo).
+          // Prefer Root.tsx block for this composition id (reliable for multi-comp Root).
           try {
             const root = fs.readFileSync('src/Root.tsx', 'utf8');
-            const m = root.match(/durationInFrames=\{(\d+)\}/);
+            const esc = compId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const blockRe = new RegExp('id=["\']' + esc + '["\'][\\s\\S]*?durationInFrames=\\{(\\d+)\\}');
+            const m = root.match(blockRe);
             if (m) duration = parseInt(m[1], 10);
           } catch (e) {}
-
-          // 2) Fallback: parse "node node_modules/@remotion/cli/remotion-cli.js compositions" output.
-          //    Format: "Main    30      1080x1920      900 (30.00 sec)"
-          //    Columns: name  fps  dimensions  frames (duration)
           if (!duration) {
             try {
-              const txt = fs.readFileSync('out/prep/compositions.txt', 'utf8');
-              const lineRe = new RegExp('^\\s*' + compId.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&') + '\\s+.*?(\\d+)\\s*\\(', 'm');
-              const m = txt.match(lineRe);
+              const root = fs.readFileSync('src/Root.tsx', 'utf8');
+              const m = root.match(/durationInFrames=\{(\d+)\}/);
               if (m) duration = parseInt(m[1], 10);
             } catch (e) {}
           }
-
           if (!duration) duration = 900;
           const count = 6;
           const frames = [];
-          for (let i = 0; i < count; i++) {
-            const f = Math.round((i * (duration - 1)) / (count - 1));
-            frames.push(f);
-          }
+          for (let i = 0; i < count; i++) frames.push(Math.round((i * (duration - 1)) / (count - 1)));
           console.log(frames.join(','));
           NODE
           )

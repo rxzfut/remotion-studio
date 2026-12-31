@@ -193,19 +193,27 @@ jobs:
           echo "RAW_VIDEO=$VIDEO" >> "$GITHUB_ENV"
           echo "Selected raw video: $VIDEO"
 
-      - name: Cut silence with auto-editor
+      - name: Cut silence with auto-editor (optional)
         if: ${{ inputs.mode == 'raw-video-prep' }}
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
-          pip install auto-editor
-          auto-editor "$RAW_VIDEO" \
-            --margin 0.2sec \
-            --export video \
-            --output out/prep/cut-video.mp4 \
-            --no-open
-          echo "Cut video:"
-          ls -lh out/prep/cut-video.mp4
+          pip install auto-editor || true
+          if command -v auto-editor >/dev/null 2>&1; then
+            auto-editor "$RAW_VIDEO" \
+              --margin 0.2sec \
+              --export video \
+              --output out/prep/cut-video.mp4 \
+              --no-open || true
+          else
+            echo "auto-editor unavailable; skipping silence cut."
+          fi
+          if [ -f out/prep/cut-video.mp4 ]; then
+            echo "Cut video:"
+            ls -lh out/prep/cut-video.mp4
+          else
+            echo "No cut-video produced (continuing)."
+          fi
 
       - name: Generate word-by-word transcript (faster-whisper)
         if: ${{ inputs.mode == 'raw-video-prep' }}

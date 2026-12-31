@@ -387,12 +387,18 @@ def main():
 
     width = int(v.get("width", 0)) if v else 0
     height = int(v.get("height", 0)) if v else 0
-    fps = float(v.get("r_frame_rate", "0/1")) if v else 0.0
+    fps = 0.0
+    rfr = v.get("r_frame_rate", "") if v else ""
     try:
-        n, d = fps.split("/")
+        n, d = rfr.split("/")
         fps = float(n) / float(d) if float(d) else 0.0
     except Exception:
-        pass
+        fps = 0.0
+    if fps <= 0:
+        try:
+            fps = float(v.get("avg_frame_rate", "0")) if v else 0.0
+        except Exception:
+            fps = 0.0
     duration = float(meta.get("format", {}).get("duration", 0))
 
     cuts = cut_times(video)

@@ -22,3 +22,6 @@ Thumbs.db
 *.log
 __pycache__/
 *.pyc
+
+# perception outputs (generated)
+data/

@@ -27,7 +27,12 @@ ENERGY_HOP = 0.5
 
 
 def run(cmd: list[str]) -> str:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    # Prefer stdout, but decode safely; binary output (pipe) handled by decode_frame.
+    try:
+        return proc.stdout.decode("utf-8", errors="ignore")
+    except Exception:
+        return proc.stdout.decode("latin-1", errors="ignore")
 
 
 def ffprobe_json(path: Path) -> dict:
@@ -164,8 +169,20 @@ def audio_analysis(path: Path, has_a: bool) -> dict:
     tmp_wav = DATA / "_analysis_tmp.wav"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(sr), str(tmp_wav)])
     try:
-        import scipy.io.wavfile as wavfile
-        sr_read, data = wavfile.read(str(tmp_wav))
+        try:
+            import scipy.io.wavfile as wavfile
+            sr_read, data = wavfile.read(str(tmp_wav))
+        except Exception:
+            import wave as _wave
+            with _wave.open(str(tmp_wav), 'rb') as wf:
+                sr_read = wf.getframerate()
+                nframes = wf.getnframes()
+                ch = wf.getnchannels()
+                raw = wf.readframes(nframes)
+            data = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+            if ch > 1:
+                data = data.reshape(-1, ch).mean(axis=1)
+            data = data / 32768.0
         if data.dtype.kind == "i":
             data = data.astype(np.float32) / 32768.0
         elif data.dtype.kind == "u":

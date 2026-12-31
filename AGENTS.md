@@ -22,6 +22,24 @@ When the user says **`REVIDEO`** (or "revideo"), treat it as a full video task w
 - Manual backups: `.github/workflows/preview-and-prep.yml`, `.github/workflows/render.yml`.
 - TTS default: `en-US-AriaNeural` (edge-tts), mode `tts-and-stock`, `render_final: true`.
 
+## RAW FOOTAGE PERCEPTION PASS (mandatory before editing raw footage)
+
+When editing raw footage (e.g. M1 / `public/m1-source.mp4` / any raw release asset):
+1. Run `python3 scripts/analyze_source.py <video>` (raw-video-prep mode) to produce:
+   - `data/source-analysis.json`
+   - `data/waveform-timeline.txt`
+   - `data/contact-sheet.jpg`
+2. BEFORE choosing anything, read `data/source-analysis.json` and `data/waveform-timeline.txt` FIRST.
+3. If the current model supports image vision: open/inspect `data/contact-sheet.jpg`.
+   If NOT: state plainly "used telemetry only (no image vision)".
+4. Derive from the report, honoring any vibe hint in the prompt:
+   - Style Pack (`vox-editorial` / `dark-cinema` / `creator-punchy`)
+   - Music choice (skip extra music bed if source already has music)
+   - Caption color/placement (avoid face boxes and 9:16/16:9 UI safe zones)
+   - Transition timing (snap to detected cuts/audio peaks)
+   - Effect intensity (from motion/energy report)
+5. Before pushing, include a 3-line summary: **"What I detected → What I chose"** (3 lines).
+
 ## Audio quality rule (do not repeat)
 - Never generate synthetic droning frequency-tone "music". Use proper CC0/licensed background music files in `public/music/` (or a user-provided track), ducked under narration.
 - Use proper CC0 SFX at subtle levels; keep voiceover clear/full volume.

@@ -261,6 +261,17 @@ jobs:
           print(f"Wrote {tsv_path}")
           PY
 
+      - name: Perception pass (analyze raw source footage)
+        if: ${{ steps.cfg.outputs.mode == 'raw-video-prep' }}
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install --cache-dir "$RUNNER_TEMP/pip-cache" opencv-python-headless librosa numpy scipy
+          python scripts/analyze_source.py "$RAW_VIDEO" --frames 16
+
       # ---------- Preview stills (both modes) ----------
       - name: Render 6 low-res preview stills
         run: |
@@ -327,6 +338,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload perception artifacts
+        if: ${{ inputs.mode == 'raw-video-prep' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: perception-artifacts
+          path: |
+            data/source-analysis.json
+            data/waveform-timeline.txt
+            data/contact-sheet.jpg
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload prep outputs artifact
         uses: actions/upload-artifact@v4
         with:
@@ -336,6 +359,9 @@ jobs:
             public/voiceover/
             public/sfx/
             public/assets/
+            data/source-analysis.json
+            data/waveform-timeline.txt
+            data/contact-sheet.jpg
           if-no-files-found: warn
           retention-days: 14
 

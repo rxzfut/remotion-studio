@@ -181,8 +181,14 @@ jobs:
           # Pick the first video file as the input.
           VIDEO=$(find out/prep/raw -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.mkv' -o -iname '*.webm' \) | head -n 1)
           if [ -z "$VIDEO" ]; then
-            echo "No video asset found in release ${RELEASE_TAG}." >&2
-            exit 1
+            # Fallback: use a local video asset when the release has no assets
+            LOCAL=$(ls -1 public/*.mp4 2>/dev/null | head -n 1 || true)
+            if [ -n "$LOCAL" ]; then
+              VIDEO="$LOCAL"
+            else
+              echo "No video asset found in release ${RELEASE_TAG} and no local mp4." >&2
+              exit 1
+            fi
           fi
           echo "RAW_VIDEO=$VIDEO" >> "$GITHUB_ENV"
           echo "Selected raw video: $VIDEO"
@@ -271,6 +277,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install --cache-dir "$RUNNER_TEMP/pip-cache" opencv-python-headless librosa numpy scipy
           python scripts/analyze_source.py "$RAW_VIDEO" --frames 16
+
+      - name: Perception pass (local asset fallback)
+        if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' }}
+        run: |
+          set -euo pipefail
+          LOCAL=$(ls -1 public/*.mp4 2>/dev/null | head -n 1 || true)
+          if [ -n "$LOCAL" ]; then
+            echo "Analyzing local source: $LOCAL"
+            python -m pip install --upgrade pip
+            pip install --cache-dir "$RUNNER_TEMP/pip-cache" opencv-python-headless librosa numpy scipy
+            python scripts/analyze_source.py "$LOCAL" --frames 16
+          else
+            echo "No local mp4 found; skipping perception analysis."
+          fi
 
       # ---------- Preview stills (both modes) ----------
       - name: Render 6 low-res preview stills

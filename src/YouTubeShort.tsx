@@ -38,14 +38,14 @@ const Caption: React.FC<{text:string;enter?:number}> = ({text,enter=8}) => {
   const p = spring({frame:frame-enter,fps,config:{damping:200,stiffness:140}});
   return (
     <div style={{position:"absolute",left:120,right:120+SAFE_RIGHT,bottom:SAFE_BOTTOM,zIndex:100,transform:`translateY(${interpolate(p,[0,1],[40,0])}px)`,opacity:interpolate(p,[0,1],[0,1])}}>
-      <div style={{display:"inline-block",backgroundColor:P.paper,border:`4px solid ${P.ink}`,boxShadow:"8px 8px 0 rgba(0,0,0,0.18)",padding:"18px 26px",fontFamily:"Arial Black, sans-serif",fontSize:34,lineHeight:1.2,fontWeight:900,color:P.ink,maxWidth:1200}}>{text}</div>
+      <div style={{display:"inline-block",backgroundColor:P.paper,border:"4px solid "+P.ink,padding:"18px 26px",fontFamily:"Arial Black, sans-serif",fontSize:34,lineHeight:1.2,fontWeight:900,color:P.ink,maxWidth:1200}}>{text}</div>
     </div>
   );
 };
 
 const Dome: React.FC<{x:number;y:number;scale?:number;z?:number}> = ({x,y,scale=1,z=5}) => (
   <div style={{position:"absolute",left:x,top:y,transform:`scale(${scale})`,zIndex:z}}>
-    <div style={{position:"absolute",left:120,top:0,width:260,height:160,backgroundColor:P.paper,border:`5px solid ${P.ink}`,borderRadius:"260px 260px 0 0"}} />
+    <div style={{position:"absolute",left:120,top:0,width:260,height:160,backgroundColor:P.paper,border:"5px solid "+P.ink,borderRadius:"260px 260px 0 0"}} />
     <div style={{position:"absolute",left:235,top:-28,width:30,height:40,backgroundColor:P.yellow,border:`4px solid ${P.ink}`,borderRadius:20}} />
     <div style={{position:"absolute",left:70,top:160,width:360,height:220,backgroundColor:"#F7F1E8",border:`5px solid ${P.ink}`}} />
     <div style={{position:"absolute",left:220,top:240,width:70,height:140,backgroundColor:"#2B2B2B",border:`4px solid ${P.ink}`,borderRadius:"40px 40px 0 0"}} />

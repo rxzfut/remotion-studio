@@ -5,7 +5,7 @@
   "tts_voice": "en-US-AriaNeural",
   "release_tag": "Material",
   "asset_name": "",
-  "output_name": "tam-mahal-vox-16x9.mp4",
+  "output_name": "taj-mahal-dark-cinema-9x16.mp4",
   "render_final": true,
-  "style": "vox-editorial"
+  "style": "dark-cinema"
 }

@@ -171,10 +171,10 @@ jobs:
           fi
           mkdir -p out/prep/raw
           if [ -n "${ASSET_NAME}" ]; then
-            gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --dir out/prep/raw --clobber
+            gh release download "${RELEASE_TAG}" --pattern "${ASSET_NAME}" --dir out/prep/raw --clobber || true
           else
             # Download the first video-like asset.
-            gh release download "${RELEASE_TAG}" --dir out/prep/raw --clobber
+            gh release download "${RELEASE_TAG}" --dir out/prep/raw --clobber || true
           fi
           echo "Downloaded assets:"
           ls -lh out/prep/raw
@@ -276,7 +276,13 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install --cache-dir "$RUNNER_TEMP/pip-cache" opencv-python-headless librosa numpy scipy
-          python scripts/analyze_source.py "$RAW_VIDEO" --frames 16
+          LOCAL=$(ls -1 public/*.mp4 2>/dev/null | head -n 1 || true)
+          SRC="${RAW_VIDEO:-$LOCAL}"
+          if [ -z "$SRC" ]; then
+            echo "No source video to analyze." >&2
+            exit 1
+          fi
+          python scripts/analyze_source.py "$SRC" --frames 16
 
       - name: Perception pass (local asset fallback)
         if: ${{ steps.cfg.outputs.mode == 'tts-and-stock' }}

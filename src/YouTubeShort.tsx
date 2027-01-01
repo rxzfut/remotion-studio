@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Audio, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
@@ -7,7 +7,7 @@ import { wipe } from "@remotion/transitions/wipe";
 import { CameraRig } from "./fx/CameraRig";
 import { TexturesOverlay } from "./fx/TexturesOverlay";
 import { ChromaticImpact } from "./fx/ChromaticImpact";
-import { SfxLayer, AmbientBed } from "./fx/AudioMixer";
+import { SfxLayer, Voiceover } from "./fx/AudioMixer";
 import { getStyle } from "../styles";
 import "../styles/fonts";
 
@@ -181,16 +181,15 @@ const S8Legacy: React.FC = () => {
 export const YouTubeShort: React.FC<YouTubeShortProps> = ({ styleName = "vox-editorial" }) => {
   const style = getStyle(styleName);
   const cutFrames = [0, 225, 450, 675, 900, 1110, 1320, 1530];
+  // Only real, downloaded CC0 SFX files (synthetic tones removed).
+  // SFX one-shots are capped at 0.15-0.25 by SfxLayer.
   const sfx = [
-    { frame: 0, src: "sfx/whoosh-1.wav", volume: 0.12, duration: 20 },
-    { frame: 0, src: "sfx/sub-drop.wav", volume: 0.10, duration: 30 },
+    { frame: 0, src: "sfx/whoosh-1.wav", volume: 0.2, duration: 20 },
     ...cutFrames.slice(1).flatMap((f) => ([
-      { frame: Math.max(0, f - 24), src: "sfx/riser.wav", volume: 0.05, duration: 28 },
-      { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.10, duration: 20 },
-      { frame: f, src: "sfx/sub-drop.wav", volume: 0.08, duration: 24 },
-      { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.06, duration: 12 },
+      { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.2, duration: 20 },
+      { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.2, duration: 12 },
     ])),
-    { frame: 1760, src: "sfx/confirm-1.wav", volume: 0.10, duration: 40 },
+    { frame: 1760, src: "sfx/confirm-1.wav", volume: 0.2, duration: 40 },
   ];
 
   return (
@@ -246,9 +245,9 @@ export const YouTubeShort: React.FC<YouTubeShortProps> = ({ styleName = "vox-edi
         <ChromaticImpact at={1530} duration={4} intensity={10} />
       </CameraRig>
 
-      {/* Voiceover (clear, full volume) */}
+      {/* Voiceover (clear, full volume, constant volume 1.0, no ramp/fade/duck) */}
       <Sequence from={10}>
-        <Audio src={staticFile("voiceover/voiceover.mp3")} volume={1} />
+        <Voiceover src="voiceover/voiceover.mp3" />
       </Sequence>
 
       {/* SFX only (no drone music bed). Keep subtle. */}

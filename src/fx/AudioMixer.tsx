@@ -3,65 +3,85 @@ import { Audio, Sequence, interpolate, staticFile, useCurrentFrame } from "remot
 
 type SfxCue = { frame: number; src: string; volume?: number; duration?: number };
 
-export const Voiceover: React.FC<{ src: string; volume?: number; startFrom?: number }> = ({ src, volume = 1, startFrom = 0 }) => (
-  <Audio src={staticFile(src)} volume={volume} startFrom={startFrom} />
+/**
+ * Voiceover: constant full volume (volume={1.0}).
+ * No decaying ramp, no fading envelope, no self-ducking.
+ */
+export const Voiceover: React.FC<{ src: string; startFrom?: number }> = ({ src, startFrom = 0 }) => (
+  <Audio src={staticFile(src)} volume={1.0} startFrom={startFrom} />
 );
 
+/**
+ * Music bed: only rendered if a real music file exists (caller must pass a
+ * real, non-synthetic MP3 under public/music/).
+ * During speech the bed is ducked to ~0.10-0.14, in pauses it is ~0.22-0.26.
+ * Volume is computed with interpolate() and extrapolateLeft/extrapolateRight
+ * set to "clamp" on local frames.
+ */
 export const MusicBed: React.FC<{
   src: string;
   duckRanges?: [number, number][]; // [startFrame, endFrame] where VO is speaking
-  baseVolume?: number;
-  duckVolume?: number;
-  fadeIn?: number;
-  fadeOutStart?: number;
-  fadeOutDuration?: number;
-}> = ({ src, duckRanges = [], baseVolume = 0.32, duckVolume = 0.15, fadeIn = 30, fadeOutStart, fadeOutDuration = 45 }) => {
+  baseVolume?: number; // pause level (~0.22-0.26)
+  duckVolume?: number; // speech level (~0.10-0.14)
+}> = ({ src, duckRanges = [], baseVolume = 0.24, duckVolume = 0.12 }) => {
   const frame = useCurrentFrame();
-  // compute duck factor
-  let duck = 0;
+  // No real music file -> do not render.
+  if (!src) return null;
+  // Volume breakpoints: pause -> baseVolume, speech -> duckVolume.
+  const pts: Array<[number, number]> = [[0, baseVolume]];
   for (const [s, e] of duckRanges) {
-    // smooth duck envelope
-    const inRamp = 10;
-    if (frame >= s - inRamp && frame < s) duck = Math.max(duck, interpolate(frame, [s - inRamp, s], [0, 1]));
-    else if (frame >= s && frame <= e) duck = Math.max(duck, 1);
-    else if (frame > e && frame <= e + inRamp) duck = Math.max(duck, interpolate(frame, [e, e + inRamp], [1, 0]));
+    pts.push([s, duckVolume]);
+    pts.push([e, baseVolume]);
   }
-  let vol = interpolate(duck, [0, 1], [baseVolume, duckVolume]);
-  // fade in
-  vol *= interpolate(frame, [0, fadeIn], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  // fade out
-  if (fadeOutStart !== undefined) {
-    vol *= interpolate(frame, [fadeOutStart, fadeOutStart + fadeOutDuration], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  pts.sort((a, b) => a[0] - b[0]);
+  // dedupe by frame (keep the last value for duplicate frames)
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [f, v] of pts) {
+    if (xs.length > 0 && xs[xs.length - 1] === f) ys[ys.length - 1] = v;
+    else {
+      xs.push(f);
+      ys.push(v);
+    }
   }
+  if (xs.length < 2) {
+    return <Audio src={staticFile(src)} volume={baseVolume} />;
+  }
+  // interpolate() with extrapolateLeft/extrapolateRight "clamp" on local frames
+  const vol = interpolate(frame, xs, ys, { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return <Audio src={staticFile(src)} volume={vol} />;
 };
 
+/**
+ * SFX: short one-shots only, loop={false}, capped at 0.15-0.25.
+ * Cues are triggered only on real cut frames (one-shot, never looping).
+ */
 export const SfxLayer: React.FC<{ cues: SfxCue[] }> = ({ cues }) => (
   <>
-    {cues.map((c, i) => (
-      <Sequence key={i} from={c.frame} durationInFrames={c.duration ?? 30}>
-        <Audio src={staticFile(c.src)} volume={c.volume ?? 0.2} />
-      </Sequence>
-    ))}
+    {cues.map((c, i) => {
+      const requested = c.volume ?? 0.2;
+      const vol = Math.min(Math.max(requested, 0.15), 0.25);
+      return (
+        <Sequence key={i} from={c.frame} durationInFrames={c.duration ?? 20}>
+          <Audio src={staticFile(c.src)} volume={vol} loop={false} />
+        </Sequence>
+      );
+    })}
   </>
 );
 
-export const AmbientBed: React.FC<{ src: string; volume?: number }> = ({ src, volume = 0.035 }) => (
-  <Audio src={staticFile(src)} volume={volume} loop />
-);
-
+/**
+ * Cut-frame SFX defaults using only real CC0 SFX files (no synthetic tones).
+ * Short one-shots, each capped at 0.15-0.25, triggered only on cut frames.
+ */
 export const defaultCutSfx = (cutFrames: number[]): SfxCue[] => {
   const cues: SfxCue[] = [];
-  cutFrames.forEach((f, i) => {
+  cutFrames.forEach((f) => {
     if (f <= 0) return; // skip first frame
-    // riser starting 20-25 frames before cut
-    cues.push({ frame: Math.max(0, f - 24), src: "sfx/riser.wav", volume: 0.10, duration: 28 });
-    // whoosh peaking ON the cut frame (start so peak lands on cut; whoosh is short)
-    cues.push({ frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.18, duration: 20 });
-    // sub-bass hit on cut
-    cues.push({ frame: f, src: "sfx/sub-drop.wav", volume: 0.14, duration: 24 });
-    // micro UI click / paper foley slightly after
-    cues.push({ frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.10, duration: 12 });
+    // short whoosh peaking on the cut frame (one-shot, no loop)
+    cues.push({ frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.2, duration: 20 });
+    // short UI click shortly after the cut
+    cues.push({ frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.2, duration: 12 });
   });
   return cues;
 };

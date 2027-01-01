@@ -194,7 +194,7 @@ jobs:
         run: |
           mkdir -p public/assets public/sfx public/voiceover public/textures public/music out/prep out/stills out/render data
 
-      - name: Generate studio assets (textures/SFX/ambience)
+      - name: Generate studio assets (textures)
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
@@ -291,10 +291,16 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f public/voiceover/voiceover.mp3 ]; then
-            ffmpeg -y -i public/voiceover/voiceover.mp3 -af "highpass=f=80,lowpass=f=12000,equalizer=f=180:t=q:w=1:g=-1,equalizer=f=3000:t=q:w=1:g=1.5,acompressor=threshold=-20dB:ratio=2:attack=10:release=150:makeup=1.5" -ar 44100 public/voiceover/voiceover.mastered.mp3
+            # Vocal cleanup ONLY on the isolated voiceover (before mixing).
+            # Simple highpass + mild loudnorm (no aggressive pumping/ducking).
+            ffmpeg -y -i public/voiceover/voiceover.mp3 \
+              -af "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11" \
+              -ar 48000 -ac 2 -c:a libmp3lame -b:a 192k \
+              public/voiceover/voiceover.mastered.mp3
             mv public/voiceover/voiceover.mastered.mp3 public/voiceover/voiceover.mp3
             echo "Mastered voiceover:"
             ls -lh public/voiceover/voiceover.mp3
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration -of default=noprint_wrappers=1 public/voiceover/voiceover.mp3
           fi
 
       - name: Fetch stock SFX samples (CC0)
@@ -305,8 +311,35 @@ jobs:
           for f in whoosh-1.wav click-soft-1.wav pop-1.wav confirm-1.wav drop-1.wav; do
             curl -L --fail --retry 3 -o "public/sfx/$f" "$BASE/$f" || true
           done
-          echo "SFX files:"
+          echo "SFX files (raw):"
           ls -lh public/sfx || true
+
+      - name: Standardize active audio assets (48 kHz stereo)
+        run: |
+          set -euo pipefail
+          # Standardize every active WAV/MP3 to clean 48 kHz stereo so
+          # Remotion/Chromium does not resample/pitch-shift at render time.
+          shopt -s nullglob
+          for f in public/sfx/*.wav public/sfx/*.mp3 public/music/*.wav public/music/*.mp3; do
+            [ -f "$f" ] || continue
+            ext="${f##*.}"
+            tmp="${f%.${ext}}.tmp.${ext}"
+            if [ "$ext" = "wav" ]; then
+              ffmpeg -y -v error -i "$f" -vn -ac 2 -ar 48000 -c:a pcm_s16le "$tmp"
+            else
+              ffmpeg -y -v error -i "$f" -vn -ac 2 -ar 48000 -c:a libmp3lame -b:a 192k "$tmp"
+            fi
+            mv "$tmp" "$f"
+            echo "standardized: $f"
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration -of default=noprint_wrappers=1 "$f"
+          done
+          # Voiceover (already mastered above in tts-and-stock; still ensure 48k stereo)
+          if [ -f public/voiceover/voiceover.mp3 ]; then
+            ffmpeg -y -v error -i public/voiceover/voiceover.mp3 -vn -ac 2 -ar 48000 -c:a libmp3lame -b:a 192k public/voiceover/voiceover.norm.mp3
+            mv public/voiceover/voiceover.norm.mp3 public/voiceover/voiceover.mp3
+            echo "standardized: public/voiceover/voiceover.mp3"
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration -of default=noprint_wrappers=1 public/voiceover/voiceover.mp3
+          fi
 
       - name: Analyze music beats/onsets (if music present)
         run: |
@@ -500,6 +533,21 @@ jobs:
           echo "Render complete:"
           ls -lh "$OUTPUT"
 
+      - name: Final audio peak-limit pass (alimiter=limit=0.95)
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        env:
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+        run: |
+          set -euo pipefail
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          TMP="${OUTPUT}.tmp.mp4"
+          # Simple peak limiting only on the final mixed MP4.
+          # (No loudnorm on the final mix; if amix is used anywhere, set normalize=0 there.)
+          ffmpeg -y -v error -i "$OUTPUT" -af "alimiter=limit=0.95" -c:v copy -c:a aac -b:a 192k "$TMP"
+          mv "$TMP" "$OUTPUT"
+          echo "Peak-limited audio with alimiter=limit=0.95"
+          ls -lh "$OUTPUT"
+
       - name: Verify output
         if: ${{ steps.cfg.outputs.render_final == 'true' }}
         env:
@@ -514,7 +562,43 @@ jobs:
             node -e "const fs=require('fs'); const s=fs.statSync(process.argv[1]); console.log(JSON.stringify({bytes:s.size,mb:(s.size/1048576).toFixed(2)}))" "$OUTPUT" | tee out/render/ffprobe.txt
           fi
 
-
+      - name: Audio sanity check (ffprobe + volumedetect)
+        if: ${{ steps.cfg.outputs.render_final == 'true' }}
+        env:
+          OUTPUT_NAME: ${{ steps.cfg.outputs.output_name }}
+        run: |
+          set -euo pipefail
+          OUTPUT="out/render/${OUTPUT_NAME}"
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_type,codec_name,sample_rate,channels,duration -show_entries format=duration -of default=noprint_wrappers=1 "$OUTPUT"
+          python3 - <<'PY'
+          import os, subprocess, sys
+          out = os.environ['OUTPUT_NAME']
+          path = f"out/render/{out}"
+          r = subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1', path], capture_output=True, text=True)
+          dur = float(r.stdout.strip())
+          mid = max(0.0, dur/2.0 - 1.5)
+          segs = [("start_0-3s", 0.0, min(3.0, dur)), ("middle_3s", mid, min(mid+3.0, dur)), ("last_3s", max(0.0, dur-3.0), dur)]
+          vals = {}
+          for name, start, end in segs:
+              length = max(0.1, end - start)
+              cmd = ['ffmpeg','-v','info','-ss',str(start),'-t',str(length),'-i',path,'-map','0:a:0','-af','volumedetect','-f','null','-']
+              p = subprocess.run(cmd, capture_output=True, text=True)
+              txt = p.stdout + p.stderr
+              mean = None
+              for line in txt.splitlines():
+                  if 'mean_volume:' in line:
+                      mean = float(line.split('mean_volume:')[1].split('dB')[0].strip())
+              vals[name] = mean
+              print(f"{name}: mean_volume={mean} dB (t={start:.2f}-{end:.2f}s)")
+          s = vals['start_0-3s']; e = vals['last_3s']
+          if s is not None and e is not None:
+              drop = s - e
+              print(f"delta_start_minus_end={drop:.2f} dB (positive=end quieter)")
+              if drop > 8.0:
+                  print("WARNING: voice/audio drops sharply toward the end (>8 dB).")
+                  sys.exit(2)
+          print("AUDIO_SANITY=PASS")
+          PY
 
       - name: Upload final video artifact
         if: ${{ steps.cfg.outputs.render_final == 'true' }}

@@ -116,13 +116,13 @@ const Outro: React.FC = () => {
 export const M1Edit: React.FC<M1Props> = ({ styleName = "vox-editorial" }) => {
   const style = getStyle(styleName);
   const cutFrames = [0, 110, 225, 350];
+  // Only real, downloaded CC0 SFX files (synthetic tones removed).
+  // SFX one-shots are capped at 0.15-0.25 by SfxLayer.
   const sfx = cutFrames.slice(1).flatMap((f) => ([
-    { frame: Math.max(0, f - 20), src: "sfx/riser.wav", volume: 0.06, duration: 24 },
-    { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.12, duration: 20 },
-    { frame: f, src: "sfx/sub-drop.wav", volume: 0.10, duration: 24 },
-    { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.06, duration: 12 },
+    { frame: Math.max(0, f - 6), src: "sfx/whoosh-1.wav", volume: 0.2, duration: 20 },
+    { frame: f + 4, src: "sfx/click-soft-1.wav", volume: 0.2, duration: 12 },
   ]));
-  sfx.push({ frame: 420, src: "sfx/confirm-1.wav", volume: 0.10, duration: 40 });
+  sfx.push({ frame: 420, src: "sfx/confirm-1.wav", volume: 0.2, duration: 40 });
 
   return (
     <AbsoluteFill style={{ backgroundColor: P.cream }}>

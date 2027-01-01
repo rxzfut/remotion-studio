@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate lightweight studio assets (textures + synthetic SFX/ambience).
-CPU-safe, deterministic, small outputs. Requires: pillow, numpy. ffmpeg optional.
+"""Generate lightweight studio assets (textures only).
+CPU-safe, deterministic, small outputs. Requires: pillow, numpy.
 """
 from __future__ import annotations
-import math, os, wave, struct, random
+import math, os, random
 from pathlib import Path
 
 import numpy as np
@@ -11,9 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXTURES = ROOT / "public" / "textures"
-SFX = ROOT / "public" / "sfx"
 TEXTURES.mkdir(parents=True, exist_ok=True)
-SFX.mkdir(parents=True, exist_ok=True)
 
 random.seed(42)
 np.random.seed(42)
@@ -93,58 +91,6 @@ def make_dust(size=512, count=120):
     save_png(img, "dust.png")
 
 
-def write_wav(path: Path, samples: np.ndarray, sr=22050):
-    samples = np.clip(samples, -1.0, 1.0)
-    data = (samples * 32767).astype(np.int16)
-    with wave.open(str(path), 'w') as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(data.tobytes())
-    print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
-
-
-def make_room_tone(seconds=6, sr=22050):
-    t = np.linspace(0, seconds, int(sr*seconds), endpoint=False)
-    # soft brownish noise
-    white = np.random.randn(len(t))
-    brown = np.cumsum(white)
-    brown = brown / (np.max(np.abs(brown)) + 1e-6)
-    # gentle hum
-    hum = 0.02 * np.sin(2*np.pi*60*t) + 0.01 * np.sin(2*np.pi*120*t)
-    sig = 0.06 * brown + hum
-    # fade in/out
-    fade = int(sr*0.3)
-    env = np.ones_like(sig)
-    env[:fade] = np.linspace(0,1,fade)
-    env[-fade:] = np.linspace(1,0,fade)
-    write_wav(SFX / "room-tone.wav", sig*env, sr)
-
-
-def make_sub_drop(seconds=1.2, sr=22050):
-    t = np.linspace(0, seconds, int(sr*seconds), endpoint=False)
-    freq = np.linspace(90, 35, len(t))
-    phase = 2*np.pi*np.cumsum(freq)/sr
-    sig = 0.7*np.sin(phase)
-    env = np.exp(-4*t)
-    # add click at start
-    click = np.zeros_like(sig)
-    n = min(200, len(click))
-    click[:n] = np.linspace(0.6, 0, n)
-    write_wav(SFX / "sub-drop.wav", (sig*env + click) * 0.8, sr)
-
-
-def make_riser(seconds=1.8, sr=22050):
-    t = np.linspace(0, seconds, int(sr*seconds), endpoint=False)
-    freq = np.linspace(200, 2400, len(t))
-    phase = 2*np.pi*np.cumsum(freq)/sr
-    tone = 0.25*np.sin(phase)
-    noise = 0.15*np.random.randn(len(t)) * np.linspace(0.1, 1.0, len(t))
-    env = np.linspace(0.05, 1.0, len(t))**1.8
-    sig = (tone + noise) * env
-    write_wav(SFX / "riser.wav", sig * 0.7, sr)
-
-
 def main():
     make_film_grain()
     make_paper_texture()
@@ -152,10 +98,7 @@ def main():
     make_vignette()
     make_light_leak()
     make_dust()
-    make_room_tone()
-    make_sub_drop()
-    make_riser()
-    print("done")
+    print("done (textures only; no synthetic audio)")
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
 {
   "mode": "tts-and-stock",
-  "composition": "Main",
-  "tts_text": "On the banks of the Yamuna River, a monument rose that would change how the world sees love. In sixteen thirty-one, Mughal emperor Shah Jahan lost Mumtaz Mahal, the love of his life. Grief became a vision. He ordered a tomb so perfect it would outlast empires. For more than twenty years, over twenty thousand artisans carved white marble and inlaid it with jasper, jade, and turquoise. The great dome rises like a crown. Four gardens echo the rivers of paradise. Four minarets lean gently outward, protecting the mausoleum if the earth shakes. Every surface holds detail, from carved calligraphy to flowers made of stone. But the Taj Mahal is more than beauty. It is power, faith, loss, and memory built into architecture. Nearly four centuries later, millions still cross its gates to stand before a love story carved in stone.",
-  "tts_voice": "en-US-AriaNeural",
-  "release_tag": "Material",
+  "composition": "KolaSuperdeep",
+  "tts_text": "In 1970, scientists started drilling straight down—barely wider than a dinner plate. Over nineteen years, they pushed past Mount Everest, past the deepest ocean trench, to twelve kilometers deep. They expected a hundred degrees. Instead, it hit a hundred and eighty—hot enough to bend rock like plastic. Every time the drill pulled up, the Earth slowly oozed the hole shut again. And after all that? Zero point two percent to Earth's core. Barely a scratch. In 1995, they bolted a steel cap over the top—and walked away.",
+  "tts_voice": "en-US-GuyNeural",
+  "release_tag": "KolaSG-3",
   "asset_name": "",
-  "output_name": "taj-mahal-dark-cinema-9x16.mp4",
+  "output_name": "kola-superdeep-9x16.mp4",
   "render_final": true,
   "style": "dark-cinema"
 }

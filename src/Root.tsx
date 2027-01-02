@@ -1,6 +1,8 @@
 import { Composition } from "remotion";
 import { YouTubeShort } from "./YouTubeShort";
 import { M1Edit } from "./M1Edit";
+import { KolaSuperdeep } from "./KolaSuperdeep";
+import { TOTAL_FRAMES } from "./kola/theme";
 import config from "../video-config.json";
 
 export const Root: React.FC = () => {
@@ -23,6 +25,15 @@ export const Root: React.FC = () => {
         width={1080}
         height={1920}
         defaultProps={{ styleName: (config as any).style || "vox-editorial" }}
+      />
+      <Composition
+        id="KolaSuperdeep"
+        component={KolaSuperdeep}
+        durationInFrames={TOTAL_FRAMES}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{}}
       />
     </>
   );
